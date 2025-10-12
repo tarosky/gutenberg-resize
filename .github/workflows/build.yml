@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+    - master
+  push:
+    branches:
+    - master
+    - issue/*
+    # - dev/harai
+
+env:
+  AWS_ACCOUNT_ID: '013230744746'
+  RELEASE_ACCESS_KEY_ID: AKIAQGFE5ESVN4QYKN46
+  REPO_BUCKET: gutenberg-ext-resize-repobucket-otxjiqhireyp
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    steps:
+    - uses: actions/checkout@main
+    - name: Generate build number
+      uses: onyxmueller/build-tag-number@main
+      with:
+        token: ${{secrets.GITHUB_TOKEN}}
+        prefix: build_number_generator
+    - name: Print new build number
+      run: echo "Build number is $BUILD_NUMBER"
+    - name: Save the build number
+      run: echo "$BUILD_NUMBER" > work/BUILD_NUMBER
+    - uses: mlugg/setup-zig@main
+    - uses: actions-rust-lang/setup-rust-toolchain@main
+    - run: cargo install cargo-edit --version 0.13.1
+    - run: cargo install cargo-zigbuild --locked
+    - run: cargo set-version "0.$BUILD_NUMBER.0"
+    - run: cargo zigbuild --release --target aarch64-unknown-linux-gnu.2.34
+    - run: cp target/aarch64-unknown-linux-gnu/release/{lambda,bootstrap}
+    - uses: actions/upload-artifact@main
+      with:
+        name: resize
+        path: target/aarch64-unknown-linux-gnu/release/bootstrap
+    - uses: actions/upload-artifact@main
+      with:
+        name: build-number
+        path: work/BUILD_NUMBER
+
+  bundle:
+    needs:
+    - build
+    runs-on: ubuntu-24.04
+    steps:
+    - uses: actions/download-artifact@main
+      with:
+        name: resize
+    - run: zip -j resize.zip ./bootstrap
+    - uses: actions/upload-artifact@main
+      with:
+        name: artifact-resize
+        path: resize.zip
+
+  release:
+    needs:
+    - bundle
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    env:
+      # Workaround for https://github.com/github/vscode-github-actions/issues/222
+      BUILD_NUMBER: ""
+      ASSET_NAME: ""
+    steps:
+    - uses: actions/download-artifact@main
+      with:
+        name: artifact-resize
+    - uses: actions/download-artifact@main
+      with:
+        name: build-number
+    - name: set BUILD_NUMBER
+      run: echo "BUILD_NUMBER=$(< ./BUILD_NUMBER)" >> $GITHUB_ENV
+    - name: set ASSET_NAME
+      run: echo "ASSET_NAME=resize.build-$BUILD_NUMBER-awslambda-provided-arm64.zip" >> $GITHUB_ENV
+    - name: rename
+      run: cp resize.zip "$ASSET_NAME"
+    - id: create_release
+      uses: softprops/action-gh-release@master
+      with:
+        tag_name: build-${{env.BUILD_NUMBER}}
+        name: Build ${{env.BUILD_NUMBER}}
+        draft: false
+        prerelease: false
+        files: ${{env.ASSET_NAME}}
+    - uses: aws-actions/configure-aws-credentials@main
+      with:
+        aws-access-key-id: ${{env.RELEASE_ACCESS_KEY_ID}}
+        aws-secret-access-key: ${{secrets.AWS_RELEASE_SECRET_ACCESS_KEY}}
+        aws-region: ap-northeast-1
+    - run: aws s3 cp resize.zip "s3://$REPO_BUCKET/$ASSET_NAME"

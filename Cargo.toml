@@ -1,0 +1,25 @@
+[package]
+name = "gutenberg-resize"
+authors = ["Akihiro Harai <akihiro.harai@tarosky.co.jp>"]
+version = "0.1.0-dev"
+edition = "2024"
+license = "AGPL-3.0-only"
+
+[dependencies]
+aws-config = "1"
+aws-sdk-s3 = "1"
+base64 = "0.22"
+clap = { version = "4.5.48", features = ["derive"] }
+imageflow_core = { git = "https://github.com/imazen/imageflow.git", tag = "v2.1.1-rc11", version = "0.1.0" }
+imageflow_types = { git = "https://github.com/imazen/imageflow.git", tag = "v2.1.1-rc11", version = "0.1.0" }
+lambda_runtime = "0.13"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+tracing-serde = "0.1"
+tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }
+
+[profile.release]
+opt-level = 3
+debug = false
